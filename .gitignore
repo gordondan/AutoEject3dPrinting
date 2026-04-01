@@ -1,0 +1,13 @@
+# Printer config (contains IPs and access codes)
+3dprint_config.json
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Working/scratch directories
+work/
+result/

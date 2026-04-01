@@ -1,0 +1,117 @@
+;===== date: 20230428 =====================
+; ============================================================
+; P1S AUTO-EJECT END G-CODE
+; ============================================================
+; After the print finishes, this code:
+;   1. Retracts filament and moves to safe position
+;   2. Retracts filament to AMS
+;   3. Cools the bed so the part releases
+;   4. Sweeps the nozzle forward to push the part off the front
+;
+; See instruction.md for setup steps and troubleshooting.
+; ============================================================
+; --- PHASE 1: FINISH PRINT & RETRACT ---
+M400                          ; Wait for all moves to finish
+G92 E0                        ; Zero the extruder
+G1 E-0.8 F1800               ; Retract filament to prevent ooze
+; --- PHASE 2: MOVE TO SAFE POSITION ---
+G90                           ; Absolute positioning
+{if (max_layer_z + 5) > 15}
+G1 Z{max_layer_z + 5} F600   ; Raise nozzle above print
+{else}
+G1 Z15 F600                  ; Raise nozzle to minimum safe height
+{endif}
+G1 X128 Y250 F9000           ; Move to back-center of bed
+; --- PHASE 3: WIPE NOZZLE ---
+G1 X65 Y245 F12000           ; Move to wipe start
+G1 Y265 F3000
+G1 X65 Y245 F12000
+G1 Y265 F3000
+G1 X100 F12000               ; Wipe
+; --- PHASE 4: TURN OFF HEATERS & FANS ---
+M140 S0                       ; Turn off bed heater (start cooling)
+M106 S0                       ; Turn off fan
+M106 P1 S0                   ; Turn off part cooling fan
+M106 P2 S0                   ; Turn off remote part cooling fan
+M106 P3 S0                   ; Turn off chamber cooling fan
+; --- PHASE 5: RETRACT FILAMENT TO AMS ---
+; (If you don't have an AMS, these lines are harmless)
+M620 S255
+G1 X20 Y50 F12000
+G1 Y-3
+T255
+G1 X65 F12000
+G1 Y265
+G1 X100 F12000               ; Wipe
+M621 S255
+M104 S0                       ; Turn off hotend heater
+; --- PHASE 6: HANDLE TIMELAPSE (if enabled) ---
+M622.1 S1                    ; For prev firmware, default turned on
+M1002 judge_flag timelapse_record_flag
+M622 J1
+    M400                      ; Wait all motion done
+    M991 S0 P-1              ; End smooth timelapse at safe pos
+    M400 S3                   ; Wait for last picture to be taken
+M623                          ; End of timelapse_record_flag
+; --- PHASE 7: RAISE Z BEFORE COOLING ---
+M400                          ; Wait all motion done
+M17 S
+M17 Z0.4                     ; Lower z motor current to reduce impact
+{if (max_layer_z + 100.0) < 250}
+    G1 Z{max_layer_z + 100.0} F600
+    G1 Z{max_layer_z + 98.0}
+{else}
+    G1 Z250 F600
+    G1 Z248
+{endif}
+M400 P100
+M17 R                         ; Restore z current
+; --- PHASE 8: WAIT FOR BED TO COOL ---
+; The bed MUST cool so the part releases from the textured plate.
+;
+; >>> TUNE THIS IF PARTS WON'T RELEASE <<<
+;   35C = good starting point for PLA
+;   30C = try this if parts are still stuck
+;   25C = maximum cooling, slow but most reliable
+;
+M190 R35                      ; Wait for bed to cool TO 35C
+; --- PHASE 9: POSITION FOR SWEEP ---
+; Restore motor current so the nozzle can push the part
+M17 X1.2 Y1.2 Z0.75
+; Lower the nozzle near the bed. This is the "plow" height.
+;
+; >>> TUNE THIS IF NOZZLE SCRAPES OR MISSES <<<
+;   0.4 = very close, catches short parts but risks scraping
+;   0.6 = good default
+;   0.8 = safer, but might miss thin/short parts
+;   1.0 = very safe, for tall parts only
+;
+G1 Z0.6 F600                 ; Lower nozzle to sweep height
+; --- PHASE 10: EJECT SWEEPS ---
+; Three passes to make sure the part is fully off the bed.
+; Sweep 1: Main center push
+G1 X128 Y250 F9000           ; Start at back-center
+G1 Y-5 F6000                 ; Push all the way past the front edge
+G1 Y250 F9000                ; Return to back
+; Sweep 2: Left and right offset passes (catches wider parts)
+G1 Z1.5 F600                 ; Raise slightly for offset passes
+G1 X100 Y-5 F6000            ; Sweep forward, offset left
+G1 Y250 F9000                ; Return
+G1 X156 Y-5 F6000            ; Sweep forward, offset right
+G1 Y250 F9000                ; Return
+; Sweep 3: Final cleanup pass
+G1 Z0.5 F600                 ; Lower for final sweep
+G1 X128 Y-5 F6000            ; One more center push
+G1 Y250 F9000                ; Return
+; --- PHASE 11: PARK & DONE ---
+G1 Z50 F600                  ; Raise nozzle to safe height
+G1 X128 Y128 F9000           ; Center the head
+M400                          ; Wait for all moves to finish
+M220 S100                     ; Reset feedrate
+M201.2 K1.0                  ; Reset acceleration
+M73.2 R1.0                   ; Reset time estimate
+M1002 set_gcode_claim_speed_level : 0
+M17 X0.8 Y0.8 Z0.5           ; Lower motor current back to normal
+; ============================================================
+; DONE — part should be in the bin!
+; ============================================================
